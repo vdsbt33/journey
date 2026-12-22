@@ -9,6 +9,10 @@ import type {
   TagCount,
 } from "../../bindings/journey/internal/db/models";
 import type { SavedAttachment } from "../../bindings/journey/internal/attachments/models";
+import type {
+  BackupPreview,
+  ImportResult,
+} from "../../bindings/journey/internal/service/models";
 
 export type {
   DaySummary,
@@ -19,6 +23,8 @@ export type {
   Settings,
   TagCount,
   SavedAttachment,
+  BackupPreview,
+  ImportResult,
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -143,14 +149,14 @@ export const api = {
   async openAttachment(filename: string): Promise<void> {
     return JournalService.OpenAttachment(filename);
   },
-  async exportDayMarkdown(date: string): Promise<string> {
-    return JournalService.ExportDayMarkdown(date);
+  async exportBackup(): Promise<string> {
+    return JournalService.ExportBackup();
   },
-  async exportAllMarkdown(): Promise<string> {
-    return JournalService.ExportAllMarkdown();
+  async pickBackupFile(): Promise<BackupPreview | null> {
+    return JournalService.PickBackupFile();
   },
-  async exportBackupJSON(): Promise<string> {
-    return JournalService.ExportBackupJSON();
+  async importBackupFromPath(srcPath: string): Promise<ImportResult | null> {
+    return JournalService.ImportBackupFromPath(srcPath);
   },
   async hasNativeAudio(): Promise<boolean> {
     try {

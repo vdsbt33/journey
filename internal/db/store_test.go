@@ -513,3 +513,113 @@ func TestLongPlainTextPreviewPrefix(t *testing.T) {
 		t.Fatalf("list preview = %q, want %q", list[0].Preview, wantPreview)
 	}
 }
+
+func TestReplaceAllAndRollback(t *testing.T) {
+	s := openTestStore(t)
+
+	// Seed existing data that should be completely replaced.
+	if _, err := s.SaveEntry(SaveEntryRequest{
+		Date:      "2026-11-01",
+		Title:     "Old Entry",
+		PlainText: "obsolete memory",
+		Mood:      "calm",
+		Tags:      []string{"oldtag"},
+		WordCount: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldSettings := DefaultSettings()
+	oldSettings.Theme = "sepia"
+	if err := s.SaveSettings(oldSettings); err != nil {
+		t.Fatal(err)
+	}
+
+	// ReplaceAll with invalid date must fail and leave existing data untouched.
+	if err := s.ReplaceAll([]Entry{
+		{Date: "2026-12-01", Title: "Valid"},
+		{Date: "not-a-date", Title: "Invalid"},
+	}, DefaultSettings()); err == nil {
+		t.Fatalf("expected error for invalid date")
+	}
+
+	// ReplaceAll with duplicate date must fail and leave existing data untouched.
+	if err := s.ReplaceAll([]Entry{
+		{Date: "2026-12-01", Title: "First"},
+		{Date: "2026-12-01", Title: "Duplicate"},
+	}, DefaultSettings()); err == nil {
+		t.Fatalf("expected error for duplicate date")
+	}
+
+	stillOld, err := s.GetEntry("2026-11-01")
+	if err != nil || !stillOld.Exists {
+		t.Fatalf("expected existing entry preserved after failed ReplaceAll, got %+v, err=%v", stillOld, err)
+	}
+
+	// Valid replacement
+	newSettings := DefaultSettings()
+	newSettings.Theme = "dark"
+	newSettings.Language = "pt-BR"
+	newSettings.CustomDictionary = []string{" Journey ", "journey", "Svelte"}
+	imported := []Entry{
+		{
+			Date:        "2026-12-20",
+			Title:       "Restored Day",
+			ContentJSON: `{"type":"doc","content":[]}`,
+			ContentHTML: "<p>Fresh espresso and rain.</p>",
+			PlainText:   "Fresh espresso and rain.",
+			Mood:        "cozy",
+			Tags:        []string{"#Coffee", "rain", "COFFEE"},
+			WordCount:   4,
+			CreatedAt:   "2026-12-20T10:00:00Z",
+			UpdatedAt:   "2026-12-20T12:30:00Z",
+		},
+	}
+	if err := s.ReplaceAll(imported, newSettings); err != nil {
+		t.Fatalf("ReplaceAll: %v", err)
+	}
+
+	all, err := s.ListAllEntries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Date != "2026-12-20" {
+		t.Fatalf("unexpected entries after ReplaceAll: %+v", all)
+	}
+	if all[0].CreatedAt != "2026-12-20T10:00:00Z" || all[0].UpdatedAt != "2026-12-20T12:30:00Z" {
+		t.Fatalf("timestamps not preserved: created=%q updated=%q", all[0].CreatedAt, all[0].UpdatedAt)
+	}
+	if !reflect.DeepEqual(all[0].Tags, []string{"coffee", "rain"}) {
+		t.Fatalf("tags = %v, want [coffee rain]", all[0].Tags)
+	}
+
+	tags, err := s.ListTags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tags) != 2 {
+		t.Fatalf("expected only new tags, got %+v", tags)
+	}
+
+	oldHits, err := s.SearchEntries("obsolete", "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oldHits) != 0 {
+		t.Fatalf("expected old FTS row removed, got %+v", oldHits)
+	}
+	newHits, err := s.SearchEntries("espresso", "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newHits) != 1 || newHits[0].Date != "2026-12-20" {
+		t.Fatalf("expected new FTS row indexed, got %+v", newHits)
+	}
+
+	gotSettings, err := s.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSettings.Theme != "dark" || gotSettings.Language != "pt-BR" || !reflect.DeepEqual(gotSettings.CustomDictionary, []string{"Journey", "Svelte"}) {
+		t.Fatalf("unexpected settings after ReplaceAll: %+v", gotSettings)
+	}
+}

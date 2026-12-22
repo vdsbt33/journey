@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -45,6 +46,96 @@ func NewService(dir string) (*Service, error) {
 // Dir returns the directory where attachments are stored.
 func (s *Service) Dir() string {
 	return s.dir
+}
+
+// IsSafeFilename reports whether name is a safe flat attachment filename.
+func IsSafeFilename(name string) bool {
+	return safeFilenameRe.MatchString(name)
+}
+
+// ListFiles returns all valid attachment filenames in the service directory, sorted ascending.
+func (s *Service) ListFiles() ([]string, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
+		return nil, fmt.Errorf("list attachments dir: %w", err)
+	}
+	files := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		if !IsSafeFilename(name) {
+			continue
+		}
+		files = append(files, name)
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// ReplaceAllFromDir validates all files in stagedDir and atomically swaps them into s.dir.
+// stagedDir must live on the same filesystem as s.dir (e.g., sibling inside dataDir).
+func (s *Service) ReplaceAllFromDir(stagedDir string) (int, error) {
+	entries, err := os.ReadDir(stagedDir)
+	if err != nil {
+		return 0, fmt.Errorf("read staged attachments dir: %w", err)
+	}
+	count := 0
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			return 0, fmt.Errorf("invalid staged attachment entry %q: not a regular file", entry.Name())
+		}
+		if !IsSafeFilename(entry.Name()) {
+			return 0, fmt.Errorf("invalid staged attachment filename %q", entry.Name())
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return 0, fmt.Errorf("stat staged attachment %q: %w", entry.Name(), err)
+		}
+		if info.Size() > MaxAttachmentBytes {
+			return 0, fmt.Errorf("staged attachment %q exceeds maximum size of 25 MB", entry.Name())
+		}
+		count++
+	}
+
+	parent := filepath.Dir(s.dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return 0, fmt.Errorf("create attachments parent dir: %w", err)
+	}
+
+	oldDir, err := os.MkdirTemp(parent, ".attachments-old-*")
+	if err != nil {
+		return 0, fmt.Errorf("reserve backup dir: %w", err)
+	}
+	if err := os.Remove(oldDir); err != nil {
+		return 0, fmt.Errorf("clear reserved backup dir: %w", err)
+	}
+
+	movedOld := false
+	if _, err := os.Stat(s.dir); err == nil {
+		if err := os.Rename(s.dir, oldDir); err != nil {
+			return 0, fmt.Errorf("move current attachments aside: %w", err)
+		}
+		movedOld = true
+	} else if !os.IsNotExist(err) {
+		return 0, fmt.Errorf("stat current attachments dir: %w", err)
+	}
+
+	if err := os.Rename(stagedDir, s.dir); err != nil {
+		if movedOld {
+			_ = os.Rename(oldDir, s.dir)
+		}
+		return 0, fmt.Errorf("install staged attachments dir: %w", err)
+	}
+
+	if movedOld {
+		_ = os.RemoveAll(oldDir)
+	}
+	return count, nil
 }
 
 func resolveExtension(origName, mimeType string) string {

@@ -218,8 +218,13 @@
     }
   }
 
-  async function loadDate(date: string) {
-    await autosave.flush();
+  async function loadDate(
+    date: string,
+    options: { flush?: boolean; forceMonthRefresh?: boolean } = {}
+  ) {
+    if (options.flush !== false) {
+      await autosave.flush();
+    }
 
     pageDirection = date >= currentDate ? 1 : -1;
     currentDate = date;
@@ -249,7 +254,7 @@
     autosave.reset(entry.exists ? "saved" : "idle");
     editorReady = true;
 
-    if (monthChanged) {
+    if (monthChanged || options.forceMonthRefresh) {
       monthSummaries = await api.getMonthSummary(viewYear, viewMonth);
     }
   }
@@ -284,6 +289,21 @@
     settings = next;
     applyPreferences(next);
     await api.saveSettings(next);
+  }
+
+  function handleBeforeImport() {
+    autosave.reset("idle");
+  }
+
+  async function handleDataImported() {
+    autosave.reset("idle");
+    const nextSettings = await api.getSettings();
+    settings = nextSettings;
+    applyPreferences(nextSettings);
+    filterMood = "";
+    filterTag = "";
+    await loadDate(currentDate, { flush: false, forceMonthRefresh: true });
+    await refreshSidebarData();
   }
 
   function toggleSidebar() {
@@ -823,10 +843,11 @@
 <SettingsModal
   open={settingsOpen}
   {settings}
-  {currentDate}
   {dataDir}
   onClose={() => (settingsOpen = false)}
   onUpdateSettings={(next) => void handleUpdateSettings(next)}
+  onBeforeImport={handleBeforeImport}
+  onDataImported={handleDataImported}
 />
 
 <style>

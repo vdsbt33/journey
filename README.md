@@ -11,7 +11,7 @@ Everything stays on your computer. Nothing ever leaves.
 - **Calendar & mood tracking** with 8 moods, custom tags, and writing streak statistics
 - **Offline full-text search** powered by SQLite FTS5 with mood and tag filters
 - **Local attachments** for embedding images and files directly inside entries
-- **Export** single days or your entire journal to Markdown or JSON
+- **Full backup & restore** exporting and importing all entries, tags, settings, and attachments as a single `.zip` archive
 - **Typewriter sound profiles** with native Linux audio and Web Audio fallback
 - **Offline spellcheck** for English (`en`) and Brazilian Portuguese (`pt-BR`) with a custom dictionary
 - **Themes & localization** supporting light/dark themes and `en`/`pt-BR` UI strings

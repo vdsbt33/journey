@@ -5,3 +5,8 @@ import * as JournalService from "./journalservice.js";
 export {
     JournalService
 };
+
+export {
+    BackupPreview,
+    ImportResult
+} from "./models.js";

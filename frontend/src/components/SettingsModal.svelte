@@ -4,13 +4,15 @@
     X,
     Volume2,
     Download,
+    Upload,
+    AlertTriangle,
     SlidersHorizontal,
     Palette,
     Keyboard,
     Database,
     Check,
   } from "@lucide/svelte";
-  import { api, type Settings } from "../lib/api";
+  import { api, type BackupPreview, type Settings } from "../lib/api";
   import { FONT_OPTIONS, FONT_SIZES, getFontCategoryLabel } from "../lib/fonts";
   import { formatTemplate, getLocale, getStrings } from "../lib/i18n.svelte";
   import { SUPPORTED_LOCALES } from "../lib/translations";
@@ -19,21 +21,35 @@
   let {
     open = false,
     settings,
-    currentDate,
     dataDir = "",
     onClose,
     onUpdateSettings,
+    onBeforeImport,
+    onDataImported,
   }: {
     open: boolean;
     settings: Settings;
-    currentDate: string;
     dataDir: string;
     onClose: () => void;
     onUpdateSettings: (next: Settings) => void;
+    onBeforeImport: () => void;
+    onDataImported: () => Promise<void>;
   } = $props();
 
   let tab = $state<"general" | "appearance" | "sound" | "data">("general");
-  let exportStatus = $state("");
+  let dataStatus = $state("");
+  let dataStatusKind = $state<"ok" | "error">("ok");
+  let pendingImport = $state<BackupPreview | null>(null);
+  let busy = $state(false);
+
+  $effect(() => {
+    if (!open) {
+      pendingImport = null;
+      dataStatus = "";
+      dataStatusKind = "ok";
+      busy = false;
+    }
+  });
 
   const s = $derived(getStrings());
   const locale = $derived(getLocale());
@@ -96,16 +112,77 @@
     typewriterAudio.playSample();
   }
 
-  async function doExport(kind: "day" | "all" | "json") {
-    exportStatus = "";
+  function switchTab(next: "general" | "appearance" | "sound" | "data") {
+    tab = next;
+    if (next !== "data") {
+      pendingImport = null;
+      dataStatus = "";
+      dataStatusKind = "ok";
+    }
+  }
+
+  async function doExportBackup() {
+    if (busy) return;
+    dataStatus = "";
+    pendingImport = null;
+    busy = true;
     try {
-      let path = "";
-      if (kind === "day") path = await api.exportDayMarkdown(currentDate);
-      else if (kind === "all") path = await api.exportAllMarkdown();
-      else path = await api.exportBackupJSON();
-      if (path) exportStatus = formatTemplate(s.settings.data.savedTo, { path });
+      const path = await api.exportBackup();
+      if (path) {
+        dataStatusKind = "ok";
+        dataStatus = formatTemplate(s.settings.data.savedTo, { path });
+      }
     } catch (err) {
-      exportStatus = formatTemplate(s.settings.data.exportFailed, { error: String(err) });
+      dataStatusKind = "error";
+      dataStatus = formatTemplate(s.settings.data.exportFailed, { error: String(err) });
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function startImportBackup() {
+    if (busy) return;
+    dataStatus = "";
+    pendingImport = null;
+    busy = true;
+    try {
+      const preview = await api.pickBackupFile();
+      if (preview) {
+        pendingImport = preview;
+      }
+    } catch (err) {
+      dataStatusKind = "error";
+      dataStatus = formatTemplate(s.settings.data.importFailed, { error: String(err) });
+    } finally {
+      busy = false;
+    }
+  }
+
+  function cancelImport() {
+    if (busy) return;
+    pendingImport = null;
+  }
+
+  async function confirmImportBackup() {
+    if (busy || !pendingImport) return;
+    const target = pendingImport;
+    dataStatus = "";
+    busy = true;
+    try {
+      onBeforeImport();
+      const result = await api.importBackupFromPath(target.path);
+      await onDataImported();
+      pendingImport = null;
+      dataStatusKind = "ok";
+      dataStatus = formatTemplate(s.settings.data.importedSummary, {
+        entries: String(result?.entryCount ?? target.entryCount),
+        attachments: String(result?.attachmentCount ?? target.attachmentCount),
+      });
+    } catch (err) {
+      dataStatusKind = "error";
+      dataStatus = formatTemplate(s.settings.data.importFailed, { error: String(err) });
+    } finally {
+      busy = false;
     }
   }
 </script>
@@ -144,7 +221,7 @@
           type="button"
           class="tab"
           class:active={tab === "general"}
-          onclick={() => (tab = "general")}
+          onclick={() => switchTab("general")}
         >
           <SlidersHorizontal size={14} /> {s.settings.tabs.general}
         </button>
@@ -152,7 +229,7 @@
           type="button"
           class="tab"
           class:active={tab === "appearance"}
-          onclick={() => (tab = "appearance")}
+          onclick={() => switchTab("appearance")}
         >
           <Palette size={14} /> {s.settings.tabs.appearance}
         </button>
@@ -160,7 +237,7 @@
           type="button"
           class="tab"
           class:active={tab === "sound"}
-          onclick={() => (tab = "sound")}
+          onclick={() => switchTab("sound")}
         >
           <Keyboard size={14} /> {s.settings.tabs.sound}
         </button>
@@ -168,7 +245,7 @@
           type="button"
           class="tab"
           class:active={tab === "data"}
-          onclick={() => (tab = "data")}
+          onclick={() => switchTab("data")}
         >
           <Database size={14} /> {s.settings.tabs.data}
         </button>
@@ -356,35 +433,59 @@
           </div>
 
           <div class="export-list">
-            <button type="button" class="export-btn" onclick={() => doExport("day")}>
+            <button type="button" class="export-btn" disabled={busy} onclick={doExportBackup}>
               <Download size={16} />
               <div>
-                <div class="exp-title">{s.settings.data.exportDayTitle}</div>
-                <div class="exp-desc">
-                  {formatTemplate(s.settings.data.exportDayDesc, { date: currentDate })}
-                </div>
+                <div class="exp-title">{s.settings.data.exportBackupTitle}</div>
+                <div class="exp-desc">{s.settings.data.exportBackupDesc}</div>
               </div>
             </button>
 
-            <button type="button" class="export-btn" onclick={() => doExport("all")}>
-              <Download size={16} />
+            <button type="button" class="export-btn" disabled={busy} onclick={startImportBackup}>
+              <Upload size={16} />
               <div>
-                <div class="exp-title">{s.settings.data.exportAllTitle}</div>
-                <div class="exp-desc">{s.settings.data.exportAllDesc}</div>
-              </div>
-            </button>
-
-            <button type="button" class="export-btn" onclick={() => doExport("json")}>
-              <Download size={16} />
-              <div>
-                <div class="exp-title">{s.settings.data.exportJsonTitle}</div>
-                <div class="exp-desc">{s.settings.data.exportJsonDesc}</div>
+                <div class="exp-title">{s.settings.data.importBackupTitle}</div>
+                <div class="exp-desc">{s.settings.data.importBackupDesc}</div>
               </div>
             </button>
           </div>
 
-          {#if exportStatus}
-            <div class="export-status">{exportStatus}</div>
+          {#if pendingImport}
+            <div class="confirm-box" role="alertdialog" aria-labelledby="import-confirm-title">
+              <div class="confirm-head">
+                <AlertTriangle size={16} />
+                <span id="import-confirm-title">{s.settings.data.importConfirmTitle}</span>
+              </div>
+              <p class="confirm-body">
+                {formatTemplate(s.settings.data.importConfirmBody, {
+                  filename: pendingImport.filename,
+                  entries: String(pendingImport.entryCount),
+                  attachments: String(pendingImport.attachmentCount),
+                })}
+              </p>
+              <div class="confirm-actions">
+                <button
+                  type="button"
+                  class="confirm-cancel"
+                  disabled={busy}
+                  onclick={cancelImport}
+                >
+                  {s.settings.data.importCancelButton}
+                </button>
+                <button
+                  type="button"
+                  class="confirm-danger"
+                  disabled={busy}
+                  onclick={confirmImportBackup}
+                >
+                  {busy ? s.settings.data.importing : s.settings.data.importConfirmButton}
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          {#if dataStatus}
+            <div class="export-status" class:error={dataStatusKind === "error"}>{dataStatus}</div>
           {/if}
         {/if}
       </div>
@@ -755,9 +856,14 @@
     transition: border-color 130ms ease, background-color 130ms ease;
   }
 
-  .export-btn:hover {
+  .export-btn:hover:not(:disabled) {
     border-color: var(--accent);
     background: var(--accent-soft);
+  }
+
+  .export-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   .exp-title {
@@ -771,6 +877,68 @@
     margin-top: 2px;
   }
 
+  .confirm-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 11px;
+    border: 1px solid #c94c38;
+    background: rgba(201, 76, 56, 0.08);
+  }
+
+  .confirm-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #b43b28;
+  }
+
+  .confirm-body {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-ink);
+  }
+
+  .confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .confirm-cancel,
+  .confirm-danger {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 120ms ease, background-color 120ms ease;
+  }
+
+  .confirm-cancel {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-paper);
+    color: var(--text-ink);
+  }
+
+  .confirm-danger {
+    border: none;
+    background: #b43b28;
+    color: #fff;
+  }
+
+  .confirm-cancel:disabled,
+  .confirm-danger:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
   .export-status {
     font-size: 12px;
     color: var(--accent);
@@ -781,5 +949,10 @@
     user-select: text;
     -webkit-user-select: text;
     cursor: text;
+  }
+
+  .export-status.error {
+    color: #b43b28;
+    background: rgba(201, 76, 56, 0.1);
   }
 </style>

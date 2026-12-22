@@ -92,3 +92,76 @@ func TestPathTraversalRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestListFilesAndReplaceAllFromDir(t *testing.T) {
+	base := t.TempDir()
+	attDir := filepath.Join(base, "attachments")
+	svc, err := NewService(attDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed valid and ignored files.
+	if err := os.WriteFile(filepath.Join(attDir, "b-file.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "a_file.txt"), []byte("txt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "temp.png.tmp"), []byte("tmp"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(attDir, "subdir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := svc.ListFiles()
+	if err != nil {
+		t.Fatalf("ListFiles: %v", err)
+	}
+	if len(files) != 2 || files[0] != "a_file.txt" || files[1] != "b-file.png" {
+		t.Fatalf("ListFiles = %v, want [a_file.txt b-file.png]", files)
+	}
+
+	// Invalid staged dir must be rejected without touching existing attachments.
+	badStage := filepath.Join(base, "bad-stage")
+	if err := os.Mkdir(badStage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badStage, "bad..name.png"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplaceAllFromDir(badStage); err == nil {
+		t.Fatalf("expected error for invalid staged filename")
+	}
+	if filesAfterFail, err := svc.ListFiles(); err != nil || len(filesAfterFail) != 2 {
+		t.Fatalf("existing files altered after failed swap: %v, err=%v", filesAfterFail, err)
+	}
+
+	// Valid staged dir swaps cleanly and removes old files.
+	goodStage := filepath.Join(base, "good-stage")
+	if err := os.Mkdir(goodStage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goodStage, "restored-1.jpg"), []byte("jpegdata"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	count, err := svc.ReplaceAllFromDir(goodStage)
+	if err != nil {
+		t.Fatalf("ReplaceAllFromDir: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	finalFiles, err := svc.ListFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(finalFiles) != 1 || finalFiles[0] != "restored-1.jpg" {
+		t.Fatalf("finalFiles = %v, want [restored-1.jpg]", finalFiles)
+	}
+	got, err := os.ReadFile(filepath.Join(attDir, "restored-1.jpg"))
+	if err != nil || string(got) != "jpegdata" {
+		t.Fatalf("restored file content = %q, err=%v", string(got), err)
+	}
+}

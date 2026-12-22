@@ -22,6 +22,15 @@ export function Dir(): $CancellablePromise<string> {
 }
 
 /**
+ * ListFiles returns all valid attachment filenames in the service directory, sorted ascending.
+ */
+export function ListFiles(): $CancellablePromise<string[]> {
+    return $Call.ByID(544763028).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
  * OpenExternal opens an attachment with the operating system's default application.
  */
 export function OpenExternal(filename: string): $CancellablePromise<void> {
@@ -29,11 +38,19 @@ export function OpenExternal(filename: string): $CancellablePromise<void> {
 }
 
 /**
+ * ReplaceAllFromDir validates all files in stagedDir and atomically swaps them into s.dir.
+ * stagedDir must live on the same filesystem as s.dir (e.g., sibling inside dataDir).
+ */
+export function ReplaceAllFromDir(stagedDir: string): $CancellablePromise<number> {
+    return $Call.ByID(723059281, stagedDir);
+}
+
+/**
  * SaveBase64 decodes base64Data (optionally with a data:...;base64, prefix) and stores it locally.
  */
 export function SaveBase64(origFilename: string, mimeType: string, base64Data: string): $CancellablePromise<$models.SavedAttachment | null> {
     return $Call.ByID(2824769559, origFilename, mimeType, base64Data).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -42,10 +59,11 @@ export function SaveBase64(origFilename: string, mimeType: string, base64Data: s
  */
 export function SaveFromFile(srcPath: string): $CancellablePromise<$models.SavedAttachment | null> {
     return $Call.ByID(3892578006, srcPath).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
 // Private type creation functions
-const $$createType0 = $models.SavedAttachment.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $models.SavedAttachment.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);

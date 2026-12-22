@@ -20,29 +20,20 @@ import * as attachments$0 from "../attachments/models.js";
 // @ts-ignore: Unused imports
 import * as db$0 from "../db/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 export function DeleteEntry(date: string): $CancellablePromise<void> {
     return $Call.ByID(881060460, date);
 }
 
 /**
- * ExportAllMarkdown exports all entries chronologically as a Markdown file.
+ * ExportBackup exports all entries, tags, settings, and attachments as a .zip archive.
+ * Returns "" if the user cancels the save dialog.
  */
-export function ExportAllMarkdown(): $CancellablePromise<string> {
-    return $Call.ByID(751184121);
-}
-
-/**
- * ExportBackupJSON exports all entries and settings as a versioned JSON backup.
- */
-export function ExportBackupJSON(): $CancellablePromise<string> {
-    return $Call.ByID(686042465);
-}
-
-/**
- * ExportDayMarkdown exports a single day's entry as a Markdown file via native Save dialog.
- */
-export function ExportDayMarkdown(date: string): $CancellablePromise<string> {
-    return $Call.ByID(2095142952, date);
+export function ExportBackup(): $CancellablePromise<string> {
+    return $Call.ByID(3627502035);
 }
 
 /**
@@ -83,6 +74,16 @@ export function HasNativeAudio(): $CancellablePromise<boolean> {
     return $Call.ByID(602790896);
 }
 
+/**
+ * ImportBackupFromPath validates and imports a .zip backup archive,
+ * replacing all current entries, tags, settings, and local attachments.
+ */
+export function ImportBackupFromPath(srcPath: string): $CancellablePromise<$models.ImportResult | null> {
+    return $Call.ByID(1288960523, srcPath).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
 export function ListEntries(mood: string, tag: string, limit: number, offset: number): $CancellablePromise<db$0.DaySummary[]> {
     return $Call.ByID(2406767729, mood, tag, limit, offset).then(($result: any) => {
         return $$createType3($result);
@@ -91,7 +92,7 @@ export function ListEntries(mood: string, tag: string, limit: number, offset: nu
 
 export function ListTags(): $CancellablePromise<db$0.TagCount[]> {
     return $Call.ByID(2230251446).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
@@ -105,7 +106,18 @@ export function OpenAttachment(filename: string): $CancellablePromise<void> {
  */
 export function PickAttachment(imagesOnly: boolean): $CancellablePromise<attachments$0.SavedAttachment | null> {
     return $Call.ByID(3743427643, imagesOnly).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType13($result);
+    });
+}
+
+/**
+ * PickBackupFile opens a native OS file picker for .zip backup archives,
+ * validates the selected file without modifying local data, and returns preview metadata.
+ * Returns (nil, nil) if the user cancels the dialog.
+ */
+export function PickBackupFile(): $CancellablePromise<$models.BackupPreview | null> {
+    return $Call.ByID(3577903550).then(($result: any) => {
+        return $$createType15($result);
     });
 }
 
@@ -130,7 +142,7 @@ export function SaveSettings(settings: db$0.Settings): $CancellablePromise<db$0.
 
 export function SearchEntries(query: string, tag: string, mood: string): $CancellablePromise<db$0.SearchResult[]> {
     return $Call.ByID(1140336561, query, tag, mood).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType17($result);
     });
 }
 
@@ -143,7 +155,7 @@ export function SetApp(app: application$0.App | null): $CancellablePromise<void>
 
 export function UploadAttachmentBase64(origName: string, mimeType: string, base64Data: string): $CancellablePromise<attachments$0.SavedAttachment | null> {
     return $Call.ByID(1103445324, origName, mimeType, base64Data).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType13($result);
     });
 }
 
@@ -156,9 +168,13 @@ const $$createType4 = db$0.Settings.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = db$0.JournalStats.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = db$0.TagCount.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = attachments$0.SavedAttachment.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = db$0.SearchResult.createFrom;
-const $$createType13 = $Create.Array($$createType12);
+const $$createType8 = $models.ImportResult.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);
+const $$createType10 = db$0.TagCount.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = attachments$0.SavedAttachment.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = $models.BackupPreview.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = db$0.SearchResult.createFrom;
+const $$createType17 = $Create.Array($$createType16);

@@ -824,8 +824,7 @@ func normalizeCustomDictionary(words []string) []string {
 	return out
 }
 
-// SaveSettings persists user settings as JSON.
-func (s *Store) SaveSettings(st Settings) error {
+func normalizeSettings(st Settings) Settings {
 	if st.DefaultFontSize < 10 || st.DefaultFontSize > 48 {
 		st.DefaultFontSize = 18
 	}
@@ -840,6 +839,12 @@ func (s *Store) SaveSettings(st Settings) error {
 	}
 	st.Language = normalizeLanguage(st.Language)
 	st.CustomDictionary = normalizeCustomDictionary(st.CustomDictionary)
+	return st
+}
+
+// SaveSettings persists user settings as JSON.
+func (s *Store) SaveSettings(st Settings) error {
+	st = normalizeSettings(st)
 	data, err := json.Marshal(st)
 	if err != nil {
 		return fmt.Errorf("encode settings: %w", err)
@@ -850,6 +855,109 @@ func (s *Store) SaveSettings(st Settings) error {
 	`, settingsKeyApp, string(data))
 	if err != nil {
 		return fmt.Errorf("save settings: %w", err)
+	}
+	return nil
+}
+
+// ReplaceAll atomically replaces all entries, tags, FTS5 rows, and settings in a single transaction.
+func (s *Store) ReplaceAll(entries []Entry, settings Settings) error {
+	seenDates := make(map[string]struct{}, len(entries))
+	for i, e := range entries {
+		if err := validateDate(e.Date); err != nil {
+			return fmt.Errorf("entry %d: %w", i, err)
+		}
+		if _, dup := seenDates[e.Date]; dup {
+			return fmt.Errorf("duplicate entry date %q", e.Date)
+		}
+		seenDates[e.Date] = struct{}{}
+	}
+
+	settings = normalizeSettings(settings)
+	settingsData, err := json.Marshal(settings)
+	if err != nil {
+		return fmt.Errorf("encode settings: %w", err)
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin replace all tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, stmt := range []string{
+		`DELETE FROM entry_tags`,
+		`DELETE FROM tags`,
+		`DELETE FROM entries_fts`,
+		`DELETE FROM entries`,
+		`DELETE FROM settings`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("clear table (%s): %w", stmt, err)
+		}
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, e := range entries {
+		title := strings.TrimSpace(e.Title)
+		mood := strings.TrimSpace(e.Mood)
+		tags := normalizeTags(e.Tags)
+		contentJSON := e.ContentJSON
+		if strings.TrimSpace(contentJSON) == "" {
+			contentJSON = "{}"
+		}
+		wordCount := e.WordCount
+		if wordCount < 0 {
+			wordCount = 0
+		}
+		createdAt := strings.TrimSpace(e.CreatedAt)
+		if createdAt == "" {
+			createdAt = now
+		}
+		updatedAt := strings.TrimSpace(e.UpdatedAt)
+		if updatedAt == "" {
+			updatedAt = createdAt
+		}
+
+		var rowID int64
+		if err := tx.QueryRow(`
+			INSERT INTO entries (date, title, content_json, content_html, plain_text, mood, word_count, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			RETURNING rowid
+		`, e.Date, title, contentJSON, e.ContentHTML, e.PlainText, mood, wordCount, createdAt, updatedAt).
+			Scan(&rowID); err != nil {
+			return fmt.Errorf("insert entry %q: %w", e.Date, err)
+		}
+
+		for _, tag := range tags {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO tags (name) VALUES (?)`, tag); err != nil {
+				return fmt.Errorf("insert tag %q: %w", tag, err)
+			}
+			var tagID int64
+			if err := tx.QueryRow(`SELECT id FROM tags WHERE name = ?`, tag).Scan(&tagID); err != nil {
+				return fmt.Errorf("lookup tag %q: %w", tag, err)
+			}
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO entry_tags (entry_date, tag_id) VALUES (?, ?)`, e.Date, tagID); err != nil {
+				return fmt.Errorf("link tag %q: %w", tag, err)
+			}
+		}
+
+		if _, err := tx.Exec(
+			`INSERT INTO entries_fts (rowid, date, title, plain_text, tags_text) VALUES (?, ?, ?, ?, ?)`,
+			rowID, e.Date, title, e.PlainText, strings.Join(tags, " "),
+		); err != nil {
+			return fmt.Errorf("insert fts row %q: %w", e.Date, err)
+		}
+	}
+
+	if _, err := tx.Exec(
+		`INSERT INTO settings (key, value) VALUES (?, ?)`,
+		settingsKeyApp, string(settingsData),
+	); err != nil {
+		return fmt.Errorf("insert settings: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit replace all: %w", err)
 	}
 	return nil
 }

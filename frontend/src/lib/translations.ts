@@ -182,14 +182,19 @@ export interface TranslationDict {
     };
     data: {
       storageLocation: string;
-      exportDayTitle: string;
-      exportDayDesc: string;
-      exportAllTitle: string;
-      exportAllDesc: string;
-      exportJsonTitle: string;
-      exportJsonDesc: string;
+      exportBackupTitle: string;
+      exportBackupDesc: string;
+      importBackupTitle: string;
+      importBackupDesc: string;
       savedTo: string;
       exportFailed: string;
+      importConfirmTitle: string;
+      importConfirmBody: string;
+      importConfirmButton: string;
+      importCancelButton: string;
+      importing: string;
+      importedSummary: string;
+      importFailed: string;
     };
   };
   contextMenu: {
@@ -378,14 +383,21 @@ export const TRANSLATIONS: Record<Locale, TranslationDict> = {
       },
       data: {
         storageLocation: "Local Storage Location",
-        exportDayTitle: "Export Current Day (Markdown)",
-        exportDayDesc: "Save {date} with YAML frontmatter",
-        exportAllTitle: "Export All Logs (Markdown)",
-        exportAllDesc: "Compile your entire journal chronologically",
-        exportJsonTitle: "Full Backup (JSON)",
-        exportJsonDesc: "Versioned backup of all entries and settings",
+        exportBackupTitle: "Export Full Backup (.zip)",
+        exportBackupDesc: "Save all entries, tags, settings, and attachments in one archive",
+        importBackupTitle: "Import Backup (.zip)",
+        importBackupDesc:
+          "Restore all entries, settings, and attachments from a backup archive",
         savedTo: "Saved to {path}",
         exportFailed: "Export failed: {error}",
+        importConfirmTitle: "Replace all local data?",
+        importConfirmBody:
+          "Importing {filename} ({entries} entries, {attachments} attachments) will permanently replace all current entries, settings, and attachments.",
+        importConfirmButton: "Replace Everything",
+        importCancelButton: "Cancel",
+        importing: "Restoring backup…",
+        importedSummary: "Restored {entries} entries and {attachments} attachments.",
+        importFailed: "Import failed: {error}",
       },
     },
     contextMenu: {
@@ -572,14 +584,22 @@ export const TRANSLATIONS: Record<Locale, TranslationDict> = {
       },
       data: {
         storageLocation: "Local de armazenamento",
-        exportDayTitle: "Exportar dia atual (Markdown)",
-        exportDayDesc: "Salvar {date} com cabeçalho YAML",
-        exportAllTitle: "Exportar todos os registros (Markdown)",
-        exportAllDesc: "Compilar todo o seu diário em ordem cronológica",
-        exportJsonTitle: "Backup completo (JSON)",
-        exportJsonDesc: "Backup versionado de todos os registros e configurações",
+        exportBackupTitle: "Exportar backup completo (.zip)",
+        exportBackupDesc:
+          "Salvar todos os registros, tags, configurações e anexos em um único arquivo",
+        importBackupTitle: "Importar backup (.zip)",
+        importBackupDesc:
+          "Restaurar todos os registros, configurações e anexos de um arquivo de backup",
         savedTo: "Salvo em {path}",
         exportFailed: "Falha ao exportar: {error}",
+        importConfirmTitle: "Substituir todos os dados locais?",
+        importConfirmBody:
+          "Importar {filename} ({entries} registros, {attachments} anexos) substituirá permanentemente todos os registros, configurações e anexos atuais.",
+        importConfirmButton: "Substituir tudo",
+        importCancelButton: "Cancelar",
+        importing: "Restaurando backup…",
+        importedSummary: "Restaurados {entries} registros e {attachments} anexos.",
+        importFailed: "Falha ao importar: {error}",
       },
     },
     contextMenu: {

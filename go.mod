@@ -5,7 +5,6 @@ go 1.26.0
 require (
 	github.com/google/uuid v1.6.0
 	github.com/wailsapp/wails/v3 v3.0.0
-	golang.org/x/net v0.60.0
 	modernc.org/sqlite v1.44.3
 )
 

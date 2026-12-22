@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -13,6 +16,21 @@ import (
 	"journey/internal/export"
 )
 
+// BackupPreview describes a selected backup archive before the user confirms importing it.
+type BackupPreview struct {
+	Path            string `json:"path"`
+	Filename        string `json:"filename"`
+	ExportedAt      string `json:"exportedAt"`
+	EntryCount      int    `json:"entryCount"`
+	AttachmentCount int    `json:"attachmentCount"`
+}
+
+// ImportResult reports how many entries and attachments were restored.
+type ImportResult struct {
+	EntryCount      int `json:"entryCount"`
+	AttachmentCount int `json:"attachmentCount"`
+}
+
 // JournalService exposes Journey's backend API to the Svelte frontend via Wails v3.
 type JournalService struct {
 	store       *db.Store
@@ -20,6 +38,7 @@ type JournalService struct {
 	audio       *audio.Player
 	dataDir     string
 	app         *application.App
+	backupMu    sync.Mutex
 }
 
 // NewJournalService constructs a JournalService backed by store, attachmentsSvc, and audioPlayer.
@@ -163,14 +182,27 @@ func (s *JournalService) OpenAttachment(filename string) error {
 	return s.attachments.OpenExternal(filename)
 }
 
-func (s *JournalService) saveWithDialog(title, defaultFilename, filterLabel, filterPattern string, content []byte) (string, error) {
+// ExportBackup exports all entries, tags, settings, and attachments as a .zip archive.
+// Returns "" if the user cancels the save dialog.
+func (s *JournalService) ExportBackup() (string, error) {
 	if s.app == nil {
 		return "", fmt.Errorf("application not initialized")
 	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+
+	ptBR := s.currentLanguage() == "pt-BR"
+	title := "Export Full Backup"
+	filterLabel := "Journey Backup"
+	if ptBR {
+		title = "Exportar backup completo"
+		filterLabel = "Backup do Journey"
+	}
+	defaultName := fmt.Sprintf("journey-backup-%s.zip", time.Now().Format("2006-01-02"))
 	dest, err := s.app.Dialog.SaveFile().
 		SetMessage(title).
-		SetFilename(defaultFilename).
-		AddFilter(filterLabel, filterPattern).
+		SetFilename(defaultName).
+		AddFilter(filterLabel, "*.zip").
 		CanCreateDirectories(true).
 		PromptForSingleSelection()
 	if err != nil {
@@ -179,57 +211,10 @@ func (s *JournalService) saveWithDialog(title, defaultFilename, filterLabel, fil
 	if dest == "" {
 		return "", nil
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return "", fmt.Errorf("create export dir: %w", err)
+	if filepath.Ext(dest) == "" {
+		dest += ".zip"
 	}
-	if err := os.WriteFile(dest, content, 0o644); err != nil {
-		return "", fmt.Errorf("write export file: %w", err)
-	}
-	return dest, nil
-}
 
-// ExportDayMarkdown exports a single day's entry as a Markdown file via native Save dialog.
-func (s *JournalService) ExportDayMarkdown(date string) (string, error) {
-	entry, err := s.store.GetEntry(date)
-	if err != nil {
-		return "", err
-	}
-	md := export.EntryToMarkdown(*entry)
-	title := "Export Day as Markdown"
-	if s.currentLanguage() == "pt-BR" {
-		title = "Exportar dia como Markdown"
-	}
-	return s.saveWithDialog(
-		title,
-		"journey-"+date+".md",
-		"Markdown",
-		"*.md",
-		[]byte(md),
-	)
-}
-
-// ExportAllMarkdown exports all entries chronologically as a Markdown file.
-func (s *JournalService) ExportAllMarkdown() (string, error) {
-	entries, err := s.store.ListAllEntries()
-	if err != nil {
-		return "", err
-	}
-	md := export.JournalToMarkdown(entries)
-	title := "Export All Logs as Markdown"
-	if s.currentLanguage() == "pt-BR" {
-		title = "Exportar todos os registros como Markdown"
-	}
-	return s.saveWithDialog(
-		title,
-		"journey-export.md",
-		"Markdown",
-		"*.md",
-		[]byte(md),
-	)
-}
-
-// ExportBackupJSON exports all entries and settings as a versioned JSON backup.
-func (s *JournalService) ExportBackupJSON() (string, error) {
 	entries, err := s.store.ListAllEntries()
 	if err != nil {
 		return "", err
@@ -238,19 +223,78 @@ func (s *JournalService) ExportBackupJSON() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, err := export.JournalToJSON(entries, *settings)
-	if err != nil {
+	if _, err := export.WriteBackupZip(dest, entries, *settings, s.attachments.Dir()); err != nil {
 		return "", err
 	}
-	title := "Export Full JSON Backup"
-	if s.currentLanguage() == "pt-BR" {
-		title = "Exportar backup completo em JSON"
+	return dest, nil
+}
+
+// PickBackupFile opens a native OS file picker for .zip backup archives,
+// validates the selected file without modifying local data, and returns preview metadata.
+// Returns (nil, nil) if the user cancels the dialog.
+func (s *JournalService) PickBackupFile() (*BackupPreview, error) {
+	if s.app == nil {
+		return nil, fmt.Errorf("application not initialized")
 	}
-	return s.saveWithDialog(
-		title,
-		"journey-backup.json",
-		"JSON",
-		"*.json",
-		raw,
-	)
+	ptBR := s.currentLanguage() == "pt-BR"
+	title := "Import Backup"
+	filterLabel := "Journey Backup"
+	if ptBR {
+		title = "Importar backup"
+		filterLabel = "Backup do Journey"
+	}
+	path, err := s.app.Dialog.OpenFile().
+		SetTitle(title).
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		AddFilter(filterLabel, "*.zip").
+		PromptForSingleSelection()
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, nil
+	}
+	info, err := export.InspectBackupFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &BackupPreview{
+		Path:            path,
+		Filename:        filepath.Base(path),
+		ExportedAt:      info.ExportedAt,
+		EntryCount:      info.EntryCount,
+		AttachmentCount: info.AttachmentCount,
+	}, nil
+}
+
+// ImportBackupFromPath validates and imports a .zip backup archive,
+// replacing all current entries, tags, settings, and local attachments.
+func (s *JournalService) ImportBackupFromPath(srcPath string) (*ImportResult, error) {
+	if strings.TrimSpace(srcPath) == "" {
+		return nil, fmt.Errorf("backup path is required")
+	}
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+
+	stagedDir, err := os.MkdirTemp(s.dataDir, ".attachments-import-*")
+	if err != nil {
+		return nil, fmt.Errorf("create attachment staging dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(stagedDir) }()
+
+	payload, attachmentCount, err := export.ReadBackupFile(srcPath, stagedDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.ReplaceAll(payload.Entries, payload.Settings); err != nil {
+		return nil, err
+	}
+	if _, err := s.attachments.ReplaceAllFromDir(stagedDir); err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		EntryCount:      len(payload.Entries),
+		AttachmentCount: attachmentCount,
+	}, nil
 }
