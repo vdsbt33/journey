@@ -1,6 +1,7 @@
 # Journey
 
-A warm, local-first desktop journaling app built with Go, Wails v3, Svelte 5, TipTap, Tailwind CSS v4, and SQLite.
+A satisfying, local-only desktop journaling app for myself. Built with Go, Wails v3, Svelte 5 and SQLite.
+Everything stays on your computer. Nothing ever leaves.
 
 ## Features
 
