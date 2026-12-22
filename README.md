@@ -3,6 +3,8 @@
 A satisfying, local-only desktop journaling app for myself. Built with Go, Wails v3, Svelte 5 and SQLite.
 Everything stays on your computer. Nothing ever leaves.
 
+![Journey app screenshot](docs/screenshot.jpg)
+
 ## Features
 
 - **Rich-text daily pages** with TipTap, 9 bundled fonts, inline formatting, checklists, and distraction-free focus mode
