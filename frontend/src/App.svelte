@@ -523,6 +523,14 @@
   }
 
   function handleGlobalKeyDown(e: KeyboardEvent) {
+    if (e.isComposing || e.key === "Dead" || e.key === "Process" || e.keyCode === 229) {
+      return;
+    }
+    const isAltGraph =
+      typeof e.getModifierState === "function" && e.getModifierState("AltGraph");
+    if (isAltGraph) {
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();

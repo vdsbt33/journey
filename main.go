@@ -10,6 +10,7 @@ import (
 	"journey/internal/attachments"
 	"journey/internal/audio"
 	"journey/internal/db"
+	"journey/internal/platform"
 	"journey/internal/service"
 )
 
@@ -17,6 +18,8 @@ import (
 var assets embed.FS
 
 func main() {
+	platform.ConfigureInputMethod()
+
 	dataDir, err := db.DefaultDataDir()
 	if err != nil {
 		log.Fatalf("init data dir: %v", err)

@@ -62,9 +62,21 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
     const extension = this;
     let timer: number | undefined;
     let generation = 0;
+    let pendingAfterComposition = false;
+
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
 
     const clearDecorations = (view: EditorView) => {
       if (view.isDestroyed) return;
+      if (view.composing) {
+        pendingAfterComposition = true;
+        return;
+      }
       const tr = view.state.tr.setMeta(spellcheckPluginKey, {
         decorations: DecorationSet.empty,
       } satisfies SpellcheckPluginMeta);
@@ -74,6 +86,10 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
 
     const runCheck = async (view: EditorView, gen: number) => {
       if (view.isDestroyed) return;
+      if (view.composing) {
+        pendingAfterComposition = true;
+        return;
+      }
       const { enabled, language, customDictionary } = extension.options;
       if (!enabled) {
         clearDecorations(view);
@@ -91,6 +107,10 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
       const results = await spellcheckClient.checkWords(language, unique);
 
       if (gen !== generation || view.isDestroyed || !extension.options.enabled) {
+        return;
+      }
+      if (view.composing) {
+        pendingAfterComposition = true;
         return;
       }
 
@@ -117,8 +137,12 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
     };
 
     const scheduleCheck = (view: EditorView, delayMs: number) => {
-      window.clearTimeout(timer);
+      clearTimer();
       const gen = ++generation;
+      if (view.composing) {
+        pendingAfterComposition = true;
+        return;
+      }
       if (!extension.options.enabled) {
         clearDecorations(view);
         return;
@@ -128,6 +152,7 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
         return;
       }
       timer = window.setTimeout(() => {
+        timer = undefined;
         void runCheck(view, gen);
       }, delayMs);
     };
@@ -163,6 +188,27 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
               DecorationSet.empty
             );
           },
+          handleDOMEvents: {
+            compositionstart() {
+              if (timer !== undefined) {
+                clearTimer();
+                pendingAfterComposition = true;
+              }
+              return false;
+            },
+            compositionend(view) {
+              if (pendingAfterComposition && !view.isDestroyed) {
+                pendingAfterComposition = false;
+                clearTimer();
+                const gen = ++generation;
+                timer = window.setTimeout(() => {
+                  timer = undefined;
+                  void runCheck(view, gen);
+                }, 180);
+              }
+              return false;
+            },
+          },
         },
         view(editorView) {
           scheduleCheck(editorView, 0);
@@ -182,7 +228,8 @@ export const JourneySpellcheck = Extension.create<SpellcheckOptions>({
             },
             destroy() {
               generation += 1;
-              window.clearTimeout(timer);
+              clearTimer();
+              pendingAfterComposition = false;
             },
           };
         },
