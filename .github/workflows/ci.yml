@@ -22,6 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libx11-dev
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -86,6 +91,8 @@ jobs:
 
       - name: Run Windows Go tests
         if: matrix.platform == 'windows'
+        env:
+          CGO_ENABLED: '0'
         run: go test -v ./internal/...
 
       - name: Build binary
