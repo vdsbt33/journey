@@ -1,0 +1,109 @@
+version: '3'
+
+vars:
+  APP_NAME: journey
+  BIN_DIR: bin
+  GOARCH: '{{.GOARCH | default ARCH}}'
+  EXT: '{{if eq OS "windows"}}.exe{{end}}'
+  WAILS3:
+    sh: command -v wails3 2>/dev/null || echo "$(go env GOPATH)/bin/wails3"
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  frontend:install:
+    desc: Install frontend dependencies
+    cmds:
+      - npm --prefix frontend install
+
+  frontend:ci:
+    desc: Clean-install frontend dependencies from lockfile
+    cmds:
+      - npm --prefix frontend ci
+
+  frontend:build:
+    desc: Build frontend assets for production
+    cmds:
+      - npm --prefix frontend run build
+
+  frontend:check:
+    desc: Run Svelte and TypeScript checks
+    cmds:
+      - npm --prefix frontend run check
+
+  frontend:test:
+    desc: Run frontend unit tests
+    cmds:
+      - npm --prefix frontend test
+
+  test:go:
+    desc: Run Go unit tests
+    cmds:
+      - go test -v ./internal/...
+
+  test:
+    desc: Run all backend tests, frontend checks, and frontend tests
+    cmds:
+      - task: test:go
+      - task: frontend:check
+      - task: frontend:test
+
+  bindings:
+    desc: Regenerate TypeScript Wails v3 bindings
+    cmds:
+      - '{{.WAILS3}} generate bindings -ts -clean=true'
+
+  build:
+    desc: Build production binary for the current OS
+    cmds:
+      - task: 'build:{{OS}}'
+
+  build:linux:
+    desc: Build production Linux binary
+    deps: [frontend:build]
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - GOOS=linux GOARCH={{.GOARCH}} go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}} .
+
+  build:windows:
+    desc: Build production Windows binary (pure Go, no console window)
+    deps: [frontend:build]
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - GOOS=windows GOARCH={{.GOARCH}} CGO_ENABLED=0 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o {{.BIN_DIR}}/{{.APP_NAME}}.exe .
+
+  build:dev:
+    desc: Build development binary for the current OS (keeps devtools enabled)
+    deps: [frontend:build]
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - go build -o {{.BIN_DIR}}/{{.APP_NAME}}{{.EXT}} .
+
+  dev:
+    desc: Run the application in Wails development mode
+    cmds:
+      - '{{.WAILS3}} dev'
+
+  run:
+    desc: Build and run the application
+    deps: [build]
+    cmds:
+      - ./{{.BIN_DIR}}/{{.APP_NAME}}{{.EXT}}
+
+  install:desktop:
+    desc: Install binary and desktop entry for Linux user session
+    platforms: [linux]
+    deps: [build:linux]
+    cmds:
+      - mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+      - cp {{.BIN_DIR}}/{{.APP_NAME}} "$HOME/.local/bin/{{.APP_NAME}}"
+      - |
+        printf '[Desktop Entry]\nType=Application\nName=Journey\nComment=Warm local desktop journaling app\nExec=%s/.local/bin/%s\nIcon=accessories-text-editor\nTerminal=false\nCategories=Office;Utility;\n' "$HOME" "{{.APP_NAME}}" > "$HOME/.local/share/applications/{{.APP_NAME}}.desktop"
+
+  clean:
+    desc: Remove build outputs
+    cmds:
+      - rm -rf {{.BIN_DIR}} dist frontend/dist
