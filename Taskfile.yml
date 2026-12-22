@@ -5,8 +5,6 @@ vars:
   BIN_DIR: bin
   GOARCH: '{{.GOARCH | default ARCH}}'
   EXT: '{{if eq OS "windows"}}.exe{{end}}'
-  WAILS3:
-    sh: command -v wails3 2>/dev/null || echo "$(go env GOPATH)/bin/wails3"
 
 tasks:
   default:
@@ -42,7 +40,7 @@ tasks:
   test:go:
     desc: Run Go unit tests
     cmds:
-      - go test -v ./internal/...
+      - go test -tags server -v ./internal/...
 
   test:
     desc: Run all backend tests, frontend checks, and frontend tests
@@ -53,6 +51,9 @@ tasks:
 
   bindings:
     desc: Regenerate TypeScript Wails v3 bindings
+    vars:
+      WAILS3:
+        sh: command -v wails3 2>/dev/null || echo "$(go env GOPATH)/bin/wails3"
     cmds:
       - '{{.WAILS3}} generate bindings -ts -clean=true'
 
@@ -64,16 +65,23 @@ tasks:
   build:linux:
     desc: Build production Linux binary
     deps: [frontend:build]
+    env:
+      GOOS: linux
+      GOARCH: '{{.GOARCH}}'
     cmds:
       - mkdir -p {{.BIN_DIR}}
-      - GOOS=linux GOARCH={{.GOARCH}} go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}} .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}} .
 
   build:windows:
     desc: Build production Windows binary (pure Go, no console window)
     deps: [frontend:build]
+    env:
+      GOOS: windows
+      GOARCH: '{{.GOARCH}}'
+      CGO_ENABLED: '0'
     cmds:
       - mkdir -p {{.BIN_DIR}}
-      - GOOS=windows GOARCH={{.GOARCH}} CGO_ENABLED=0 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o {{.BIN_DIR}}/{{.APP_NAME}}.exe .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o {{.BIN_DIR}}/{{.APP_NAME}}.exe .
 
   build:dev:
     desc: Build development binary for the current OS (keeps devtools enabled)
@@ -84,6 +92,9 @@ tasks:
 
   dev:
     desc: Run the application in Wails development mode
+    vars:
+      WAILS3:
+        sh: command -v wails3 2>/dev/null || echo "$(go env GOPATH)/bin/wails3"
     cmds:
       - '{{.WAILS3}} dev'
 
